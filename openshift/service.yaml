@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kfhub-pdf-converter
+  labels:
+    app: kfhub-pdf-converter
+spec:
+  selector:
+    app: kfhub-pdf-converter
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+  type: ClusterIP

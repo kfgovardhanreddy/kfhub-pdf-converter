@@ -1,0 +1,19 @@
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: kfhub-pdf-converter
+  labels:
+    app: kfhub-pdf-converter
+spec:
+  source:
+    type: Binary             # supply source via "oc start-build --from-dir=."
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: kfhub-pdf-converter:latest
+  triggers:
+    - type: ConfigChange

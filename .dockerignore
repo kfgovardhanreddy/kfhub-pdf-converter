@@ -1,0 +1,9 @@
+**/.git
+**/node_modules
+**/.pm2
+**/logs
+*.log
+*.bak
+Lambda/
+openshift/
+README.md

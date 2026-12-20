@@ -9,7 +9,7 @@
         "secretsmanager:GetSecretValue",
         "secretsmanager:DescribeSecret"
       ],
-      "Resource": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:kfhub/aspose-license-*"
+      "Resource": "arn:aws:secretsmanager:us-east-1:011528287407:secret:kfhub/aspose-license-*"
     }
   ]
 }

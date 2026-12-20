@@ -24,12 +24,7 @@ spec:
 
       containers:
         - name: kfhub-pdf-converter
-          # Replace <YOUR_PROJECT> with your OpenShift project name.
-          # After "oc start-build", get the pull-spec with:
-          #   oc get imagestream kfhub-pdf-converter \
-          #     -o jsonpath='{.status.publicDockerImageRepository}'
-          # Example: image-registry.openshift-image-registry.svc:5000/kfhub/kfhub-pdf-converter:latest
-          image: image-registry.openshift-image-registry.svc:5000/<YOUR_PROJECT>/kfhub-pdf-converter:latest
+          image: image-registry.openshift-image-registry.svc:5000/kfone-pdf-doc-converter/kfhub-pdf-converter:latest
           imagePullPolicy: Always
 
           ports:

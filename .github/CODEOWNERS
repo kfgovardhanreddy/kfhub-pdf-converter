@@ -1,0 +1,13 @@
+# Global owner — all files require review from kfgovardhanreddy
+*                           @kfgovardhanreddy
+
+# OpenShift manifests
+openshift/                  @kfgovardhanreddy
+
+# Scripts
+scripts/                    @kfgovardhanreddy
+
+# App source
+App/                        @kfgovardhanreddy
+converter/                  @kfgovardhanreddy
+Dockerfile                  @kfgovardhanreddy

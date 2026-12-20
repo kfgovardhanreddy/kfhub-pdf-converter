@@ -22,9 +22,10 @@ spec:
 
       containers:
         - name: kfhub-pdf-converter
-          # Replace <REGISTRY>/<PROJECT> with your OpenShift image registry path.
-          # After running "oc start-build", copy the full image pull-spec shown by
+          # Replace <YOUR_PROJECT> with your OpenShift project name, e.g. kfhub or kfarchitect.
+          # After running "oc start-build", get the pull-spec with:
           #   oc get imagestream kfhub-pdf-converter -o jsonpath='{.status.publicDockerImageRepository}'
+          # Example: image-registry.openshift-image-registry.svc:5000/kfhub/kfhub-pdf-converter:latest
           image: image-registry.openshift-image-registry.svc:5000/<YOUR_PROJECT>/kfhub-pdf-converter:latest
           imagePullPolicy: Always
 
@@ -32,16 +33,14 @@ spec:
             - containerPort: 3000
               protocol: TCP
 
-          env:
-            - name: PORT
-              value: "3000"
-            - name: CONVERTER_BIN
-              value: /app/pdf-converter/HayGroup.KfHub.Export.Converter
-            - name: CONVERTER_LIC
-              value: /app/pdf-converter/Aspose.PDF.NET.lic
-            # Optional: set NODE_ENV
-            - name: NODE_ENV
-              value: production
+          # Load all env vars from the ConfigMap
+          envFrom:
+            - configMapRef:
+                name: kfhub-pdf-converter-config
+          # Individual overrides (optional – uncomment to use Secret-mounted license)
+          # env:
+          #   - name: CONVERTER_LIC
+          #     value: /etc/aspose/Aspose.PDF.NET.lic
 
           resources:
             requests:
@@ -71,7 +70,15 @@ spec:
           volumeMounts:
             - name: tmp-volume
               mountPath: /tmp
+            # Uncomment below to mount Aspose license from Secret instead of baking it into image
+            # - name: aspose-license
+            #   mountPath: /etc/aspose
+            #   readOnly: true
 
       volumes:
         - name: tmp-volume
           emptyDir: {}
+        # Uncomment below to enable Secret-based license mounting
+        # - name: aspose-license
+        #   secret:
+        #     secretName: aspose-license

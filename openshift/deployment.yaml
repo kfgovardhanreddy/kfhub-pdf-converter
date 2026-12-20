@@ -14,17 +14,20 @@ spec:
       labels:
         app: kfhub-pdf-converter
     spec:
-      # ── OpenShift security: run as non-root ──────────────────────
+      # ── IRSA: use the ServiceAccount that carries the IAM role annotation ──
+      serviceAccountName: kfhub-pdf-converter
+
+      # ── OpenShift security: run as non-root ───────────────────────────────
       securityContext:
         runAsNonRoot: true
-        # fsGroup 0 → allows the node user (UID 1000) to write /tmp
-        fsGroup: 0
+        fsGroup: 0   # gives the node user (UID 1000) write access to mounted volumes
 
       containers:
         - name: kfhub-pdf-converter
-          # Replace <YOUR_PROJECT> with your OpenShift project name, e.g. kfhub or kfarchitect.
-          # After running "oc start-build", get the pull-spec with:
-          #   oc get imagestream kfhub-pdf-converter -o jsonpath='{.status.publicDockerImageRepository}'
+          # Replace <YOUR_PROJECT> with your OpenShift project name.
+          # After "oc start-build", get the pull-spec with:
+          #   oc get imagestream kfhub-pdf-converter \
+          #     -o jsonpath='{.status.publicDockerImageRepository}'
           # Example: image-registry.openshift-image-registry.svc:5000/kfhub/kfhub-pdf-converter:latest
           image: image-registry.openshift-image-registry.svc:5000/<YOUR_PROJECT>/kfhub-pdf-converter:latest
           imagePullPolicy: Always
@@ -33,14 +36,11 @@ spec:
             - containerPort: 3000
               protocol: TCP
 
-          # Load all env vars from the ConfigMap
+          # All env vars come from the ConfigMap (AWS region, secret ARN, converter paths).
+          # No secrets or credentials are stored here.
           envFrom:
             - configMapRef:
                 name: kfhub-pdf-converter-config
-          # Individual overrides (optional – uncomment to use Secret-mounted license)
-          # env:
-          #   - name: CONVERTER_LIC
-          #     value: /etc/aspose/Aspose.PDF.NET.lic
 
           resources:
             requests:
@@ -49,6 +49,11 @@ spec:
             limits:
               cpu: "1000m"
               memory: "1Gi"
+
+          # /tmp must be writable for downloaded PDFs and the fetched license file
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp
 
           livenessProbe:
             httpGet:
@@ -62,23 +67,10 @@ spec:
             httpGet:
               path: /health
               port: 3000
-            initialDelaySeconds: 10
+            initialDelaySeconds: 15
             periodSeconds: 10
             failureThreshold: 3
-
-          # /tmp must be writable – use an emptyDir in OpenShift
-          volumeMounts:
-            - name: tmp-volume
-              mountPath: /tmp
-            # Uncomment below to mount Aspose license from Secret instead of baking it into image
-            # - name: aspose-license
-            #   mountPath: /etc/aspose
-            #   readOnly: true
 
       volumes:
         - name: tmp-volume
           emptyDir: {}
-        # Uncomment below to enable Secret-based license mounting
-        # - name: aspose-license
-        #   secret:
-        #     secretName: aspose-license

@@ -11,7 +11,7 @@ namespace HayGroup.KfHub.Export.Converter
         /// Entry point
         /// </summary>
         /// <remarks>
-        /// Example: app.exe --f=C:\Temp\test.pdf
+        /// Example: HayGroup.KfHub.Export.Converter --f=/tmp/test.pdf --lic=/tmp/Aspose.PDF.NET.lic
         /// </remarks>
         /// <param name="args"></param>
         static void Main(string[] args)

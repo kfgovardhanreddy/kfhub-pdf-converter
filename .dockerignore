@@ -7,3 +7,6 @@
 Lambda/
 openshift/
 README.md
+# License file is never baked into the image –
+# it is fetched at runtime from AWS Secrets Manager.
+App/Aspose.PDF.NET.lic

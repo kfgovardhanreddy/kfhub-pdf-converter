@@ -1,0 +1,15 @@
+{
+  "_comment": "IAM permissions policy for the kfhub-pdf-converter pod. Grants read-only access to exactly one secret in AWS Secrets Manager. Replace REGION and ACCOUNT_ID before creating the policy.",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowAsposeSecretRead",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:DescribeSecret"
+      ],
+      "Resource": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:kfhub/aspose-license-*"
+    }
+  ]
+}

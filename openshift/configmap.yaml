@@ -1,0 +1,18 @@
+# =============================================================
+# OpenShift ConfigMap – KFHub PDF Converter environment config
+# =============================================================
+# Apply with:  oc apply -f openshift/configmap.yaml
+# =============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfhub-pdf-converter-config
+  labels:
+    app: kfhub-pdf-converter
+data:
+  PORT: "3000"
+  NODE_ENV: "production"
+  CONVERTER_BIN: "/app/pdf-converter/HayGroup.KfHub.Export.Converter"
+  CONVERTER_LIC: "/app/pdf-converter/Aspose.PDF.NET.lic"
+  # Override CONVERTER_LIC below if you mount the license via Secret instead:
+  # CONVERTER_LIC: "/etc/aspose/Aspose.PDF.NET.lic"

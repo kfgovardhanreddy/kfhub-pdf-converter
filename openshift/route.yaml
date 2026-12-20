@@ -1,0 +1,19 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: kfhub-pdf-converter
+  labels:
+    app: kfhub-pdf-converter
+spec:
+  # Replace with your actual hostname, or leave blank for OpenShift to auto-generate
+  # host: kfhub-pdf-converter.apps.<cluster-domain>
+  to:
+    kind: Service
+    name: kfhub-pdf-converter
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

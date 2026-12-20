@@ -1,0 +1,9 @@
+node_modules/
+*.log
+*.log.gz
+.pm2/logs/
+.env
+.env.*
+*.lic
+# Exclude the licence from git – store it as a Secret in OpenShift
+App/Aspose.PDF.NET.lic

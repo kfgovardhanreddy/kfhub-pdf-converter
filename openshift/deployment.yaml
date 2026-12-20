@@ -14,34 +14,28 @@ spec:
       labels:
         app: kfhub-pdf-converter
     spec:
-      # ── OpenShift security: run as non-root ──────────────────────
+      # ── IRSA: use the ServiceAccount that carries the IAM role annotation ──
+      serviceAccountName: kfhub-pdf-converter
+
+      # ── OpenShift security: run as non-root ───────────────────────────────
       securityContext:
         runAsNonRoot: true
-        # fsGroup 0 → allows the node user (UID 1000) to write /tmp
-        fsGroup: 0
+        fsGroup: 0   # gives the node user (UID 1000) write access to mounted volumes
 
       containers:
         - name: kfhub-pdf-converter
-          # Replace <REGISTRY>/<PROJECT> with your OpenShift image registry path.
-          # After running "oc start-build", copy the full image pull-spec shown by
-          #   oc get imagestream kfhub-pdf-converter -o jsonpath='{.status.publicDockerImageRepository}'
-          image: image-registry.openshift-image-registry.svc:5000/<YOUR_PROJECT>/kfhub-pdf-converter:latest
+          image: image-registry.openshift-image-registry.svc:5000/kfone-pdf-doc-converter/kfhub-pdf-converter:latest
           imagePullPolicy: Always
 
           ports:
             - containerPort: 3000
               protocol: TCP
 
-          env:
-            - name: PORT
-              value: "3000"
-            - name: CONVERTER_BIN
-              value: /app/pdf-converter/HayGroup.KfHub.Export.Converter
-            - name: CONVERTER_LIC
-              value: /app/pdf-converter/Aspose.PDF.NET.lic
-            # Optional: set NODE_ENV
-            - name: NODE_ENV
-              value: production
+          # All env vars come from the ConfigMap (AWS region, secret ARN, converter paths).
+          # No secrets or credentials are stored here.
+          envFrom:
+            - configMapRef:
+                name: kfhub-pdf-converter-config
 
           resources:
             requests:
@@ -50,6 +44,11 @@ spec:
             limits:
               cpu: "1000m"
               memory: "1Gi"
+
+          # /tmp must be writable for downloaded PDFs and the fetched license file
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp
 
           livenessProbe:
             httpGet:
@@ -63,14 +62,9 @@ spec:
             httpGet:
               path: /health
               port: 3000
-            initialDelaySeconds: 10
+            initialDelaySeconds: 15
             periodSeconds: 10
             failureThreshold: 3
-
-          # /tmp must be writable – use an emptyDir in OpenShift
-          volumeMounts:
-            - name: tmp-volume
-              mountPath: /tmp
 
       volumes:
         - name: tmp-volume

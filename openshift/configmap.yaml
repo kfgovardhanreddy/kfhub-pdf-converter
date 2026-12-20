@@ -1,0 +1,27 @@
+# =============================================================
+# OpenShift ConfigMap – KFHub PDF Converter environment config
+# =============================================================
+# Apply with:  oc apply -f openshift/configmap.yaml
+# =============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfhub-pdf-converter-config
+  labels:
+    app: kfhub-pdf-converter
+data:
+  PORT: "3000"
+  NODE_ENV: "production"
+  CONVERTER_BIN: "/app/pdf-converter/HayGroup.KfHub.Export.Converter"
+
+  # AWS region where the Aspose license secret is stored
+  AWS_REGION: "us-east-1"
+
+  # ARN of the secret in AWS Secrets Manager that holds Aspose.PDF.NET.lic
+  # Replace with your actual secret ARN after running Step 1 of the deployment guide.
+  # Example: arn:aws:secretsmanager:us-east-1:123456789012:secret:kfhub/aspose-license-AbCdEf
+  ASPOSE_LICENSE_SECRET_ARN: "arn:aws:secretsmanager:us-east-1:011528287407:secret:kfhub/aspose-license"
+
+  # CONVERTER_LIC is used as a fallback only if ASPOSE_LICENSE_SECRET_ARN is not set.
+  # When AWS SM fetch succeeds, the app writes the license to /tmp and overrides this.
+  CONVERTER_LIC: "/tmp/Aspose.PDF.NET.lic"

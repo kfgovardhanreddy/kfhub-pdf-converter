@@ -15,8 +15,9 @@ RUN dotnet publish \
         --self-contained false \
         --output /app/pdf-converter
 
-# Copy the Aspose licence alongside the binary
-COPY App/Aspose.PDF.NET.lic /app/pdf-converter/
+# NOTE: The Aspose.PDF.NET.lic is intentionally NOT copied here.
+# It is fetched at container startup from AWS Secrets Manager via IRSA
+# (see openshift/serviceaccount.yaml and openshift/configmap.yaml).
 
 # =============================================================
 # Stage 2 – Final runtime image: Node.js 18 + .NET 3.1 runtime
@@ -42,19 +43,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Microsoft Core Fonts (Times New Roman, Arial, etc.)
-# Required by Aspose.PDF for accurate rendering
-RUN wget -q "https://downloads.sourceforge.net/project/mscorefonts2/rpms/msttcore-fonts-installer-2.6-1.noarch.rpm" \
-         -O /tmp/mscorefonts.rpm; \
-    # rpm not available on Debian – use the cab-based approach instead
-    mkdir -p /tmp/msfonts && cd /tmp/msfonts && \
-    wget -q "https://corefonts.sourceforge.net/msttcorefonts-1.3.tar.gz" -O - | tar xz --strip-components=1 2>/dev/null || true; \
-    find /tmp/msfonts -name '*.ppd' -delete 2>/dev/null || true; \
-    # Fallback: install fonts via apt on Debian
-    apt-get update && \
+# Required by Aspose.PDF for accurate PDF→DOCX rendering
+RUN apt-get update && \
     echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ttf-mscorefonts-installer && \
     fc-cache -fv && \
-    rm -rf /var/lib/apt/lists/* /tmp/msfonts
+    rm -rf /var/lib/apt/lists/*
 
 # --- Copy the compiled .NET binary ---------------------------------
 COPY --from=dotnet-build /app/pdf-converter /app/pdf-converter
@@ -74,14 +68,16 @@ RUN chown -R node:root /app && \
 
 USER node
 
-# Environment defaults (override via ConfigMap/Secret in OpenShift)
+# Environment defaults (override via ConfigMap in OpenShift)
 ENV CONVERTER_BIN=/app/pdf-converter/HayGroup.KfHub.Export.Converter \
-    CONVERTER_LIC=/app/pdf-converter/Aspose.PDF.NET.lic \
     PORT=3000
+# CONVERTER_LIC is intentionally not set here –
+# it is written to /tmp at startup after fetching from AWS Secrets Manager.
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+# start-period=20s allows time for AWS SM license fetch before probes fire
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD wget -qO- http://localhost:3000/health || exit 1
 
 CMD ["node", "index.js"]

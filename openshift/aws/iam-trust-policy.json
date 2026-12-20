@@ -1,0 +1,19 @@
+{
+  "_comment": "Trust policy for the IAM role used by the kfhub-pdf-converter pod via IRSA. The pod's ServiceAccount token is exchanged for an AWS IAM role – no access keys needed. Replace ACCOUNT_ID, OIDC_PROVIDER, and NAMESPACE before creating the role.",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<OIDC_PROVIDER>"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "<OIDC_PROVIDER>:sub": "system:serviceaccount:<NAMESPACE>:kfhub-pdf-converter",
+          "<OIDC_PROVIDER>:aud": "sts.amazonaws.com"
+        }
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
     "name": "pdf-to-doc-converter",
     "version": "1.0.0",
-    "description": "Node.js REST API for converting PDF to DOCX",
+    "description": "Node.js REST API for converting PDF to DOCX via Aspose.PDF .NET binary",
     "main": "index.js",
     "scripts": {
         "start": "node index.js"

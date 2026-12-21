@@ -1,0 +1,67 @@
+name: One-time AWS IAM Setup
+
+# ─────────────────────────────────────────────────────────────
+# Run this ONCE per environment to create:
+#   - IAM policy  (kfhub-pdf-converter-policy)
+#   - IAM role    (kfhub-pdf-converter-role) with OIDC trust
+#
+# After this runs once, use the "Deploy" workflow for all future
+# deployments — no need to run this again unless IAM changes.
+#
+# Requires: INFRA_RUNNER_IAM_ROLE secret (admin permissions)
+# ─────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to set up IAM for"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - qa1
+          - stg
+          - prd
+
+jobs:
+  setup-aws-iam:
+    name: Setup AWS IAM for ${{ github.event.inputs.environment }}
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve environment config
+        id: cfg
+        run: |
+          case "${{ github.event.inputs.environment }}" in
+            dev) PREFIX="DEV_USE1" ;;
+            qa1) PREFIX="QA1_USE1" ;;
+            stg) PREFIX="STG_USE1" ;;
+            prd) PREFIX="PRD_USE1" ;;
+          esac
+          echo "prefix=${PREFIX}" >> $GITHUB_OUTPUT
+
+      # Uses INFRA runner role (has IAM create permissions)
+      - name: Configure AWS credentials (infra/admin)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[format('{0}_INFRA_RUNNER_IAM_ROLE', steps.cfg.outputs.prefix)] }}
+          aws-region: us-east-1
+
+      - name: Run AWS IAM setup script
+        run: |
+          chmod +x scripts/aws-setup.sh
+          ./scripts/aws-setup.sh
+
+      - name: Commit patched ARNs back to repo
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add openshift/serviceaccount.yaml openshift/configmap.yaml
+          git diff --staged --quiet || \
+            git commit -m "chore(${{ github.event.inputs.environment }}): update IRSA + SM ARNs from setup-aws"
+          git push origin HEAD:develop

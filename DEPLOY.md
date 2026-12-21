@@ -6,119 +6,75 @@
 
 ---
 
-## Pre-Flight Checklist
+## TL;DR — Click-to-Deploy Flow
 
-Before running anything, confirm all of these:
+```
+One-time setup (admin, done ONCE per env):
+  Step 1 → Run: ./scripts/add-license-to-github.sh
+  Step 2 → GitHub Actions: "One-time AWS IAM Setup" → select env
 
-- [ ] `App/Aspose.PDF.NET.lic` file is present locally (never committed to git)
-- [ ] AWS CLI is configured: `aws sts get-caller-identity`
-- [ ] `oc` CLI is installed: `oc version`
-- [ ] OpenShift token obtained (see below)
-- [ ] You are on the `develop` branch with latest code pulled
+Every deployment after that:
+  GitHub Actions → "Deploy kfhub-pdf-converter to OpenShift"
+                 → Run workflow → Select environment (dev/qa1/stg/prd)
+                 → Done! (~5 min)
+```
+
+**No tokens. No manual steps. Zero credential handling.**
 
 ---
 
-## How to Get the OpenShift Token
+## One-Time Setup (admin only, done once per environment)
 
+### Step 1 — Store License in GitHub Secrets
 ```bash
-# Option A — Web Console (recommended)
-# 1. Go to: https://console-openshift-console.apps.app01.dev-use1.int-kfone.com
-# 2. Login with HayGroup SSO
-# 3. Click your name (top-right) → "Copy login command" → "Display Token"
-# 4. Copy the token value
+# Put App/Aspose.PDF.NET.lic in the folder first, then:
+./scripts/add-license-to-github.sh
 
-# Option B — GitHub Org Secret (service account token, ask infra team)
-# Secret name: DEV_USE1_OC_APP1_TOKEN  (in HayGroup org secrets)
+# This adds ASPOSE_LICENSE_B64 to HayGroup org secrets.
+# GitHub UI: HayGroup → Settings → Secrets → Actions
 ```
+
+### Step 2 — Create AWS IAM Role (GitHub Actions)
+```
+GitHub → HayGroup/kfhub-pdf-converter
+  → Actions → "One-time AWS IAM Setup"
+  → Run workflow → Select environment (e.g. dev)
+  → Runs aws-setup.sh using INFRA_RUNNER_IAM_ROLE (admin)
+  → Auto-commits patched ARNs back to develop branch
+```
+
+> You only run Steps 1 & 2 **once per environment**.  
+> After that, the deploy workflow handles everything automatically.
 
 ---
 
-## FLOW 1 — Manual Deploy (run scripts locally)
+## Every Deployment — Click the Button
 
-### Step 1 — AWS Setup (one-time per environment)
-```bash
-# Sets up: Secrets Manager secret, IAM policy, IAM role with OIDC trust
-./scripts/aws-setup.sh
-
-# After it runs, commit the patched ARNs:
-git add openshift/serviceaccount.yaml openshift/configmap.yaml
-git commit -m "chore: update IRSA ARNs for dev"
-git push haygroup develop
-```
-
-### Step 2 — Deploy to OpenShift
-```bash
-export OC_TOKEN=<paste-token-here>
-export OC_SERVER=https://api.app01.dev-use1.int-kfone.com:6443
-
-./scripts/openshift-deploy.sh
-# → Applies all manifests, builds image (~3-5 min), waits for rollout, prints URL
-```
-
-### Step 3 — Test the API
-```bash
-./scripts/test-conversion.sh
-# → Tests /health and POST /convertPdf, prints the route URL
-```
-
-### Step 4 — Update kfone-architect tfvars
-After getting the route URL from Step 2 or 3:
-```
-File: HayGroup/kfone-architect  →  iac/variables/us-east-1/dev.tfvars
-Line: URL_PDF2DOC_CONVERTER_API_BASE = "https://<route-host>"
-```
-> Raise a PR in `kfone-architect` for this change — do NOT merge to main directly.
-
----
-
-## FLOW 2 — GitHub Actions (automated)
-
-Trigger the workflow manually:
 ```
 GitHub → HayGroup/kfhub-pdf-converter
   → Actions → "Deploy kfhub-pdf-converter to OpenShift"
-  → Run workflow → Select environment (dev / qa1 / stg / prd)
+  → Run workflow → Select environment
 ```
 
-The workflow will:
-1. Configure AWS credentials via IRSA
-2. Login to the correct OpenShift cluster
-3. Apply all manifests
-4. Build the image in OpenShift
-5. Wait for rollout
-6. Run health check
-7. **Print the route URL** → update kfone-architect tfvars
+**What happens automatically (no manual work):**
 
-**GitHub Secrets required** (already in HayGroup org):
-| Secret | Used For |
-|--------|----------|
-| `DEV_USE1_OC_APP1_TOKEN` | oc login (DEV) |
-| `DEV_USE1_APP_RUNNER_IAM_ROLE` | AWS credentials (DEV) |
-| `QA1_USE1_OC_APP1_TOKEN` | oc login (QA1) |
-| `QA1_USE1_APP_RUNNER_IAM_ROLE` | AWS credentials (QA1) |
-| `STG_USE1_OC_APP1_TOKEN` | oc login (STG) |
-| `STG_USE1_APP_RUNNER_IAM_ROLE` | AWS credentials (STG) |
-| `PRD_USE1_OC_APP1_TOKEN` | oc login (PRD) |
-| `PRD_USE1_APP_RUNNER_IAM_ROLE` | AWS credentials (PRD) |
+| Step | What it does | How it's automated |
+|------|-------------|-------------------|
+| 1 | Resolve cluster URL | Hardcoded per env in workflow |
+| 2 | AWS login | `{ENV}_APP_RUNNER_IAM_ROLE` org secret |
+| 3 | Ensure SM secret exists | Auto-creates from `ASPOSE_LICENSE_B64` org secret |
+| 4 | OpenShift login | `{ENV}_OC_APP1_TOKEN` org secret |
+| 5 | Apply all manifests | `oc apply -f openshift/` |
+| 6 | Build image | `oc start-build --from-dir=.` |
+| 7 | Deploy + rollout | `oc apply` + `oc rollout status` |
+| 8 | Health check | `curl /health` |
+| 9 | Print route URL | Printed in workflow output |
 
 ---
 
-## Environment-Specific Values
+## After Deployment — Update kfone-architect
 
-| Env | OC API Server | AWS Region |
-|-----|--------------|------------|
-| dev | `https://api.app01.dev-use1.int-kfone.com:6443` | us-east-1 |
-| qa1 | `https://api.app01.qa1-use1.int-kfone.com:6443` | us-east-1 |
-| stg | `https://api.app01.stg-use1.int-kfone.com:6443` | us-east-1 |
-| prd | `https://api.app01.prd-use1.int-kfone.com:6443` | us-east-1 |
-
----
-
-## Post-Deployment: kfone-architect Update
-
-The kfone apps read the PDF converter URL from AppConfig, which is populated via Terraform tfvars.
-
-**Files to update in `HayGroup/kfone-architect`:**
+The workflow prints the route URL at the end. Use it to update tfvars in `kfone-architect`:
 
 | Env | File |
 |-----|------|
@@ -127,13 +83,28 @@ The kfone apps read the PDF converter URL from AppConfig, which is populated via
 | stg | `iac/variables/us-east-1/stg.tfvars` |
 | prd | `iac/variables/us-east-1/prd.tfvars` |
 
-**Value to set:**
 ```hcl
-URL_PDF2DOC_CONVERTER_API_BASE = "https://<kfhub-pdf-converter-route-host>"
+URL_PDF2DOC_CONVERTER_API_BASE = "https://<route-printed-by-workflow>"
 ```
 
-> The route host is printed at the end of the deploy script / GitHub Actions workflow.  
-> Pattern: `kfhub-pdf-converter-kfone-pdf-doc-converter.apps.app01.<env>-use1.int-kfone.com`
+> Raise a PR in `kfone-architect` for this change — do NOT merge to main directly.
+
+---
+
+## GitHub Org Secrets Required
+
+All secrets live in **HayGroup org → Settings → Secrets → Actions**.
+
+| Secret | Used by | Notes |
+|--------|---------|-------|
+| `ASPOSE_LICENSE_B64` | deploy.yml | Base64 of `Aspose.PDF.NET.lic` — add via `add-license-to-github.sh` |
+| `DEV_USE1_OC_APP1_TOKEN` | deploy.yml | ✅ Already exists |
+| `DEV_USE1_APP_RUNNER_IAM_ROLE` | deploy.yml | ✅ Already exists |
+| `DEV_USE1_INFRA_RUNNER_IAM_ROLE` | setup-aws.yml | ✅ Already exists |
+| `QA1_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to qa1 |
+| `QA1_USE1_APP_RUNNER_IAM_ROLE` | deploy.yml | Add when deploying to qa1 |
+| `STG_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to stg |
+| `PRD_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to prd |
 
 ---
 
@@ -143,27 +114,29 @@ URL_PDF2DOC_CONVERTER_API_BASE = "https://<kfhub-pdf-converter-route-host>"
 # View pod logs
 oc logs -l app=kfhub-pdf-converter -n kfone-pdf-doc-converter --tail=50
 
-# Check pod status
-oc get pods -n kfone-pdf-doc-converter
-
-# Check if license was fetched from AWS SM
+# Check license fetch
 oc logs -l app=kfhub-pdf-converter -n kfone-pdf-doc-converter | grep "\[license\]"
-# Expected:
+# Expected lines:
 # [license] Fetching Aspose license from AWS Secrets Manager...
 # [license] License written to: /tmp/Aspose.PDF.NET.lic
+# [server]  listening on port 3000
 
-# Check events (errors)
+# Check pod/events
+oc get pods -n kfone-pdf-doc-converter
 oc get events -n kfone-pdf-doc-converter --sort-by=.lastTimestamp | tail -20
 
-# Re-trigger a rollout
+# Re-trigger rollout
 oc rollout restart deployment/kfhub-pdf-converter -n kfone-pdf-doc-converter
+
+# Manual API test (after deploy)
+./scripts/test-conversion.sh
 ```
 
-| Symptom | Fix |
-|---------|-----|
-| `FATAL: could not fetch Aspose license` | IAM role/trust policy wrong — re-run `aws-setup.sh` |
-| `CredentialsProviderError` | ServiceAccount annotation wrong — check `serviceaccount.yaml` |
-| `AccessDeniedException` from AWS SM | IAM policy scope too narrow — check `iam-policy.json` |
-| Pod stuck in `Pending` | Resource limits too high — reduce `requests.cpu/memory` in `deployment.yaml` |
-| `/health` returns 503 | Pod not ready — check `oc logs` for startup errors |
-| Build fails | Check `oc get builds -n kfone-pdf-doc-converter` for error |
+| Symptom | Likely Cause | Fix |
+|---------|-------------|-----|
+| `FATAL: could not fetch Aspose license` | IAM role wrong | Re-run `setup-aws.yml` workflow |
+| `CredentialsProviderError` | SA annotation wrong | Check `serviceaccount.yaml` ARN |
+| `AccessDeniedException` from SM | Policy too narrow | Re-run `setup-aws.yml` workflow |
+| Build fails | Dockerfile issue | Check `oc get builds -n kfone-pdf-doc-converter` |
+| Pod `Pending` | Resource limits | Reduce `requests` in `deployment.yaml` |
+| `ASPOSE_LICENSE_B64 not found` | Secret not added | Run `add-license-to-github.sh` first |

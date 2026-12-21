@@ -1,4 +1,5 @@
-name: "Deploy PDF Converter to OpenShift"
+name: kfhub-pdf-converter-deploy
+run-name: kfhub-pdf-converter-deploy-${{ inputs.environment }}-${{ inputs.region }}
 
 # ─────────────────────────────────────────────────────────────
 # Click "Run workflow", pick env → fully automated deployment.
@@ -6,28 +7,69 @@ name: "Deploy PDF Converter to OpenShift"
 #
 # Pre-requisite (one-time only):
 #   1. Run: ./scripts/add-license-to-github.sh
-#   2. Run: "IAM Setup (one-time per env)" workflow
+#   2. Run: "kfhub-pdf-converter-iam-setup" workflow
 # ─────────────────────────────────────────────────────────────
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Target environment"
-        required: true
-        default: "dev"
         type: choice
-        options: [dev, qa1, stg, prd]
+        description: 'Environment'
+        required: true
+        default: dev
+        options:
+          - dev
+          - qa1
+          - stg
+          - prd
+      region:
+        type: choice
+        description: 'AWS Region'
+        required: true
+        default: us-east-1
+        options:
+          - us-east-1
 
 jobs:
-  deploy:
-    name: "Deploy → ${{ github.event.inputs.environment }}"
-    # Runner label: {env}-use1-app  (e.g. dev-use1-app, qa1-use1-app)
-    # Matches HayGroup self-hosted runner naming convention
-    runs-on: ${{ github.event.inputs.environment }}-use1-app
+  # ── Load variables from variables/ folder (kfone-common pattern) ─
+  EnvSetup:
+    uses: HayGroup/kfone-common/.github/workflows/workflow-env-setup-0.0.1.yml@main
+    secrets: inherit
+    with:
+      envFile: >-
+        ./variables/common.env,./variables/${{ inputs.region }}/${{ inputs.environment }}.env
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+
+  # ── Print all resolved variables for audit / traceability ─────────
+  PrintVariables:
+    needs: [EnvSetup]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "environment  : ${{ inputs.environment }}"
+          echo "region       : ${{ inputs.region }}"
+          echo "appName      : ${{ fromjson(needs.EnvSetup.outputs.envars).appName }}"
+          echo "namespace    : ${{ fromjson(needs.EnvSetup.outputs.envars).namespace }}"
+          echo "imageRepo    : ${{ fromjson(needs.EnvSetup.outputs.envars).imageRepository }}"
+          echo "hostName     : ${{ fromjson(needs.EnvSetup.outputs.envars).hostName }}"
+          echo "minReplicas  : ${{ fromjson(needs.EnvSetup.outputs.envars).minReplicas }}"
+          echo "maxReplicas  : ${{ fromjson(needs.EnvSetup.outputs.envars).maxReplicas }}"
+          echo "cpuRequests  : ${{ fromjson(needs.EnvSetup.outputs.envars).cpuRequests }}"
+          echo "cpuLimits    : ${{ fromjson(needs.EnvSetup.outputs.envars).cpuLimits }}"
+          echo "memoryReq    : ${{ fromjson(needs.EnvSetup.outputs.envars).memoryRequests }}"
+          echo "memoryLim    : ${{ fromjson(needs.EnvSetup.outputs.envars).memoryLimits }}"
+
+  # ── Deploy to OpenShift via oc start-build (custom — no Helm) ─────
+  Deploy:
+    name: "Deploy → ${{ inputs.environment }}-${{ inputs.region }}"
+    needs: [EnvSetup, PrintVariables]
+    # Runner label: {env}-{region-short}-app  (e.g. dev-use1-app, qa1-use1-app)
+    runs-on: ${{ inputs.environment }}-${{ fromJSON('{"us-east-1":"use1","eu-central-1":"euc1","eu-west-1":"euw1","us-west-2":"usw2"}')[inputs.region] }}-app
 
     env:
-      NAMESPACE: kfone-pdf-doc-converter
+      NAMESPACE: ${{ fromjson(needs.EnvSetup.outputs.envars).namespace }}
 
     steps:
       - name: Checkout
@@ -42,7 +84,7 @@ jobs:
       - name: Resolve environment config
         id: cfg
         run: |
-          case "${{ github.event.inputs.environment }}" in
+          case "${{ inputs.environment }}" in
             dev) SERVER="https://api.app01.dev-use1.int-kfone.com:6443"; PREFIX="DEV_USE1" ;;
             qa1) SERVER="https://api.app03.qa1-use1.int-kfone.com:6443"; PREFIX="QA1_USE1" ;;
             stg) SERVER="https://api.app02.stg-use1.int-kfone.com:6443"; PREFIX="STG_USE1" ;;
@@ -50,16 +92,16 @@ jobs:
           esac
           echo "server=${SERVER}" >> $GITHUB_OUTPUT
           echo "prefix=${PREFIX}" >> $GITHUB_OUTPUT
-          echo "Env    : ${{ github.event.inputs.environment }}"
+          echo "Env    : ${{ inputs.environment }}"
           echo "Server : ${SERVER}"
-          echo "Runner : ${{ github.event.inputs.environment }}-use1-app"
+          echo "Runner : ${{ inputs.environment }}-use1-app"
 
       # ── AWS credentials (auto from org secret) ──────────────────
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets[format('{0}_APP_RUNNER_IAM_ROLE', steps.cfg.outputs.prefix)] }}
-          aws-region: us-east-1
+          aws-region: ${{ inputs.region }}
 
       # ── OpenShift login (auto from org secret) ──────────────────
       - name: Login to OpenShift
@@ -74,10 +116,10 @@ jobs:
           oc project ${{ env.NAMESPACE }} 2>/dev/null || oc new-project ${{ env.NAMESPACE }}
 
       # ── Apply env-specific manifests from iac/<env>/ ─────────────
-      - name: Apply env-specific manifests (iac/${{ github.event.inputs.environment }}/)
+      - name: Apply env-specific manifests (iac/${{ inputs.environment }}/)
         run: |
-          oc apply -f iac/${{ github.event.inputs.environment }}/serviceaccount.yaml -n ${{ env.NAMESPACE }}
-          oc apply -f iac/${{ github.event.inputs.environment }}/configmap.yaml      -n ${{ env.NAMESPACE }}
+          oc apply -f iac/${{ inputs.environment }}/serviceaccount.yaml -n ${{ env.NAMESPACE }}
+          oc apply -f iac/${{ inputs.environment }}/configmap.yaml      -n ${{ env.NAMESPACE }}
 
       # ── Apply shared OpenShift manifests ─────────────────────────
       - name: Apply shared manifests (openshift/)
@@ -119,13 +161,13 @@ jobs:
           fi
           echo ""
           echo "======================================================="
-          echo "  Deployed: ${{ github.event.inputs.environment }}"
+          echo "  Deployed: ${{ inputs.environment }}"
           echo "======================================================="
           echo "  URL     : https://${ROUTE}"
           echo "  Health  : https://${ROUTE}/health"
           echo "  API     : POST https://${ROUTE}/convertPdf"
           echo ""
           echo "  Update kfone-architect tfvars:"
-          echo "  iac/variables/us-east-1/${{ github.event.inputs.environment }}.tfvars"
+          echo "  iac/variables/${{ inputs.region }}/${{ inputs.environment }}.tfvars"
           echo "  URL_PDF2DOC_CONVERTER_API_BASE = \"https://${ROUTE}\""
           echo "======================================================="

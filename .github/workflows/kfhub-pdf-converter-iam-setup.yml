@@ -1,4 +1,5 @@
-name: "IAM Setup (one-time per env)"
+name: kfhub-pdf-converter-iam-setup
+run-name: kfhub-pdf-converter-iam-setup-${{ inputs.environment }}-${{ inputs.region }}
 
 # ─────────────────────────────────────────────────────────────
 # ONE-TIME per environment. Run this before the first deploy.
@@ -12,15 +13,27 @@ on:
   workflow_dispatch:
     inputs:
       environment:
+        type: choice
         description: "Environment to set up (run once per env)"
         required: true
+        default: dev
+        options:
+          - dev
+          - qa1
+          - stg
+          - prd
+      region:
         type: choice
-        options: [dev, qa1, stg, prd]
+        description: 'AWS Region'
+        required: true
+        default: us-east-1
+        options:
+          - us-east-1
 
 jobs:
   setup-iam:
-    name: "One-time IAM setup: ${{ github.event.inputs.environment }}"
-    runs-on: ${{ github.event.inputs.environment }}-use1-app
+    name: "One-time IAM setup: ${{ inputs.environment }}-${{ inputs.region }}"
+    runs-on: ${{ inputs.environment }}-${{ fromJSON('{"us-east-1":"use1","eu-central-1":"euc1","eu-west-1":"euw1","us-west-2":"usw2"}')[inputs.region] }}-app
 
     steps:
       - name: Checkout
@@ -29,7 +42,7 @@ jobs:
       - name: Resolve env → secret prefix
         id: cfg
         run: |
-          case "${{ github.event.inputs.environment }}" in
+          case "${{ inputs.environment }}" in
             dev) PREFIX="DEV_USE1" ;;
             qa1) PREFIX="QA1_USE1" ;;
             stg) PREFIX="STG_USE1" ;;
@@ -49,9 +62,9 @@ jobs:
         run: |
           printf '%s' "${{ secrets.ASPOSE_LICENSE_B64 }}" | base64 --decode > App/Aspose.PDF.NET.lic
 
-      - name: Run AWS IAM setup for ${{ github.event.inputs.environment }}
+      - name: Run AWS IAM setup for ${{ inputs.environment }}
         env:
-          ENV: ${{ github.event.inputs.environment }}
+          ENV: ${{ inputs.environment }}
         run: |
           chmod +x scripts/aws-setup.sh
           ./scripts/aws-setup.sh
@@ -60,22 +73,22 @@ jobs:
       - name: Show patched ARN values
         run: |
           echo "======================================================="
-          echo "  AWS setup complete for: ${{ github.event.inputs.environment }}"
+          echo "  AWS setup complete for: ${{ inputs.environment }}"
           echo "======================================================="
           echo ""
           echo "  Patched files (commit these manually to develop):"
-          echo "  iac/${{ github.event.inputs.environment }}/serviceaccount.yaml"
-          echo "  iac/${{ github.event.inputs.environment }}/configmap.yaml"
+          echo "  iac/${{ inputs.environment }}/serviceaccount.yaml"
+          echo "  iac/${{ inputs.environment }}/configmap.yaml"
           echo ""
           echo "  Updated ARNs:"
           grep "role-arn\|ASPOSE_LICENSE" \
-            iac/${{ github.event.inputs.environment }}/serviceaccount.yaml \
-            iac/${{ github.event.inputs.environment }}/configmap.yaml || true
+            iac/${{ inputs.environment }}/serviceaccount.yaml \
+            iac/${{ inputs.environment }}/configmap.yaml || true
           echo ""
           echo "  Run locally to commit:"
           echo "  git pull haygroup develop"
-          echo "  ENV=${{ github.event.inputs.environment }} ./scripts/aws-setup.sh"
-          echo "  git add iac/${{ github.event.inputs.environment }}/"
-          echo "  git commit -m 'chore(${{ github.event.inputs.environment }}): update IRSA + SM ARNs'"
+          echo "  ENV=${{ inputs.environment }} ./scripts/aws-setup.sh"
+          echo "  git add iac/${{ inputs.environment }}/"
+          echo "  git commit -m 'chore(${{ inputs.environment }}): update IRSA + SM ARNs'"
           echo "  git push haygroup develop"
           echo "======================================================="

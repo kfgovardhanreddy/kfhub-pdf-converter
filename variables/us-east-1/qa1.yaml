@@ -1,0 +1,19 @@
+environmentVariables:
+  NODE_ENV:
+    secret: false
+    value: 'production'
+  PORT:
+    secret: false
+    value: '"3000"'
+  AWS_REGION:
+    secret: false
+    value: 'us-east-1'
+  CONVERTER_BIN:
+    secret: false
+    value: '/app/pdf-converter/HayGroup.KfHub.Export.Converter'
+  CONVERTER_LIC:
+    secret: false
+    value: '/tmp/Aspose.PDF.NET.lic'
+  ASPOSE_LICENSE_SECRET_ARN:
+    secret: false
+    value: 'arn:aws:secretsmanager:us-east-1:011528287407:secret:kfhub/aspose-license'

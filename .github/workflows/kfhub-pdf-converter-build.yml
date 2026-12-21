@@ -1,0 +1,69 @@
+name: kfhub-pdf-converter-build
+run-name: kfhub-pdf-converter-build-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'dev' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: "Environment"
+        required: true
+        default: dev
+        options:
+          - dev
+          - qa1
+          - stg
+          - prd
+      dockerImagePush:
+        type: boolean
+        description: "Do you want to build docker image for kfhub-pdf-converter?"
+        required: true
+        default: false
+      patchNumber:
+        description: "Patch number for the release we are deploying to get final tag (EX:-rc/v23.8.8.0-api-123456789999)"
+        required: true
+        default: '0'
+      serviceName:
+        type: string
+        description: "Service components to identify the tags (eg: api, ui...)"
+        required: false
+        default: 'api'
+
+  pull_request:
+    branches:
+      - "develop"
+      - "rc/*"
+      - "feature/*"
+    types:
+      - opened
+      - ready_for_review
+      - synchronize
+    paths:
+      - "Dockerfile"
+      - "converter/**"
+      - "App/**"
+      - ".github/workflows/kfhub-pdf-converter-build.yml"
+
+jobs:
+  Build:
+    name: "kfhub-pdf-converter-build"
+    if: ${{ !github.event.pull_request.draft }}
+    uses: HayGroup/kfone-common/.github/workflows/docker-build-push-0.0.1.yml@main
+    secrets: inherit
+    with:
+      dockerRepository: "kfhub-pdf-converter"
+      isDockerImagePush: "${{ github.event_name == 'workflow_dispatch' && inputs.dockerImagePush || false }}"
+      environment: "${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'dev' }}"
+      workspace: "."
+
+  Tagging:
+    name: Build Tag
+    needs: [Build]
+    if: ${{ inputs.environment == 'qa1' }}
+    uses: HayGroup/kfone-common/.github/workflows/create-build-tag-0.0.1.yml@main
+    secrets: inherit
+    with:
+      environment: "${{ inputs.environment }}"
+      imageTag: "${{ needs.Build.outputs.imageTag }}"
+      patchNumber: ${{ inputs.patchNumber }}
+      serviceName: ${{ inputs.serviceName }}

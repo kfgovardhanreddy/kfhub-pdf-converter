@@ -97,14 +97,14 @@ All secrets live in **HayGroup org → Settings → Secrets → Actions**.
 
 | Secret | Used by | Notes |
 |--------|---------|-------|
-| `ASPOSE_LICENSE_B64` | deploy.yml | Base64 of `Aspose.PDF.NET.lic` — add via `add-license-to-github.sh` |
-| `DEV_USE1_OC_APP1_TOKEN` | deploy.yml | ✅ Already exists |
-| `DEV_USE1_APP_RUNNER_IAM_ROLE` | deploy.yml | ✅ Already exists |
-| `DEV_USE1_INFRA_RUNNER_IAM_ROLE` | setup-aws.yml | ✅ Already exists |
-| `QA1_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to qa1 |
-| `QA1_USE1_APP_RUNNER_IAM_ROLE` | deploy.yml | Add when deploying to qa1 |
-| `STG_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to stg |
-| `PRD_USE1_OC_APP1_TOKEN` | deploy.yml | Add when deploying to prd |
+| `ASPOSE_LICENSE_B64` | kfhub-pdf-converter-deploy.yml | Base64 of `Aspose.PDF.NET.lic` — add via `add-license-to-github.sh` |
+| `DEV_USE1_OC_APP1_TOKEN` | kfhub-pdf-converter-deploy.yml | ✅ Already exists |
+| `DEV_USE1_APP_RUNNER_IAM_ROLE` | kfhub-pdf-converter-deploy.yml | ✅ Already exists |
+| `DEV_USE1_INFRA_RUNNER_IAM_ROLE` | kfhub-pdf-converter-iam-setup.yml | ✅ Already exists |
+| `QA1_USE1_OC_APP1_TOKEN` | kfhub-pdf-converter-deploy.yml | Add when deploying to qa1 |
+| `QA1_USE1_APP_RUNNER_IAM_ROLE` | kfhub-pdf-converter-deploy.yml | Add when deploying to qa1 |
+| `STG_USE1_OC_APP1_TOKEN` | kfhub-pdf-converter-deploy.yml | Add when deploying to stg |
+| `PRD_USE1_OC_APP1_TOKEN` | kfhub-pdf-converter-deploy.yml | Add when deploying to prd |
 
 ---
 
@@ -134,9 +134,9 @@ oc rollout restart deployment/kfhub-pdf-converter -n kfone-pdf-doc-converter
 
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
-| `FATAL: could not fetch Aspose license` | IAM role wrong | Re-run `setup-aws.yml` workflow |
+| `FATAL: could not fetch Aspose license` | IAM role wrong | Re-run `kfhub-pdf-converter-iam-setup.yml` workflow |
 | `CredentialsProviderError` | SA annotation wrong | Check `serviceaccount.yaml` ARN |
-| `AccessDeniedException` from SM | Policy too narrow | Re-run `setup-aws.yml` workflow |
+| `AccessDeniedException` from SM | Policy too narrow | Re-run `kfhub-pdf-converter-iam-setup.yml` workflow |
 | Build fails | Dockerfile issue | Check `oc get builds -n kfone-pdf-doc-converter` |
 | Pod `Pending` | Resource limits | Reduce `requests` in `deployment.yaml` |
 | `ASPOSE_LICENSE_B64 not found` | Secret not added | Run `add-license-to-github.sh` first |

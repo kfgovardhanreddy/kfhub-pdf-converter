@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::011528287407:oidc-provider/app01-oidc.s3.us-east-1.amazonaws.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "app01-oidc.s3.us-east-1.amazonaws.com:sub": "system:serviceaccount:kfone-pdf-doc-converter:kfhub-pdf-converter",
+          "app01-oidc.s3.us-east-1.amazonaws.com:aud": "sts.amazonaws.com"
+        }
+      }
+    }
+  ]
+}

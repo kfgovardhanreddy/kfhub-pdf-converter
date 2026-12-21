@@ -1,14 +1,12 @@
-name: Deploy kfhub-pdf-converter to OpenShift
+name: "Deploy PDF Converter to OpenShift"
 
 # ─────────────────────────────────────────────────────────────
-# FULLY AUTOMATED — just click "Run workflow" and pick the env.
-# No manual token grabbing. All credentials pulled from GitHub
-# org-level secrets automatically.
+# Click "Run workflow", pick env → fully automated deployment.
+# No tokens, no manual steps. All secrets from GitHub org.
 #
-# One-time setup required (admin, done once per env):
-#   1. Run: ./scripts/add-license-to-github.sh  → stores ASPOSE_LICENSE_B64
-#   2. Run: GitHub Actions → "One-time AWS IAM Setup" workflow
-# After that: click deploy → done.
+# Pre-requisite (one-time only):
+#   1. Run: ./scripts/add-license-to-github.sh
+#   2. Run: "IAM Setup (one-time per env)" workflow
 # ─────────────────────────────────────────────────────────────
 
 on:
@@ -19,95 +17,67 @@ on:
         required: true
         default: "dev"
         type: choice
-        options:
-          - dev
-          - qa1
-          - stg
-          - prd
+        options: [dev, qa1, stg, prd]
 
 jobs:
   deploy:
-    name: Deploy to ${{ github.event.inputs.environment }}
-    runs-on: self-hosted   # HayGroup self-hosted runner
+    name: "Deploy → ${{ github.event.inputs.environment }}"
+    runs-on: self-hosted
 
     env:
       NAMESPACE: kfone-pdf-doc-converter
-      AWS_REGION: us-east-1
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ── Resolve env → OC server URL + secret prefix ─────────────
-      # GitHub org secret naming (auto-picked up, no manual input):
-      #   {PREFIX}_OC_APP1_TOKEN       e.g. DEV_USE1_OC_APP1_TOKEN
-      #   {PREFIX}_APP_RUNNER_IAM_ROLE e.g. DEV_USE1_APP_RUNNER_IAM_ROLE
+      # Auto-resolve cluster URL + secret prefix from env name
       - name: Resolve environment config
         id: cfg
         run: |
           case "${{ github.event.inputs.environment }}" in
-            dev) OC_SERVER="https://api.app01.dev-use1.int-kfone.com:6443"; PREFIX="DEV_USE1" ;;
-            qa1) OC_SERVER="https://api.app01.qa1-use1.int-kfone.com:6443"; PREFIX="QA1_USE1" ;;
-            stg) OC_SERVER="https://api.app01.stg-use1.int-kfone.com:6443"; PREFIX="STG_USE1" ;;
-            prd) OC_SERVER="https://api.app01.prd-use1.int-kfone.com:6443"; PREFIX="PRD_USE1" ;;
+            dev) SERVER="https://api.app01.dev-use1.int-kfone.com:6443"; PREFIX="DEV_USE1" ;;
+            qa1) SERVER="https://api.app01.qa1-use1.int-kfone.com:6443"; PREFIX="QA1_USE1" ;;
+            stg) SERVER="https://api.app01.stg-use1.int-kfone.com:6443"; PREFIX="STG_USE1" ;;
+            prd) SERVER="https://api.app01.prd-use1.int-kfone.com:6443"; PREFIX="PRD_USE1" ;;
           esac
-          echo "oc_server=${OC_SERVER}" >> $GITHUB_OUTPUT
-          echo "prefix=${PREFIX}"       >> $GITHUB_OUTPUT
+          echo "server=${SERVER}" >> $GITHUB_OUTPUT
+          echo "prefix=${PREFIX}" >> $GITHUB_OUTPUT
           echo "Env    : ${{ github.event.inputs.environment }}"
-          echo "Server : ${OC_SERVER}"
-          echo "Prefix : ${PREFIX}"
+          echo "Server : ${SERVER}"
 
-      # ── AWS credentials (auto from org secret) ──────────────────
+      # AWS credentials → auto from {PREFIX}_APP_RUNNER_IAM_ROLE org secret
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets[format('{0}_APP_RUNNER_IAM_ROLE', steps.cfg.outputs.prefix)] }}
-          aws-region: ${{ env.AWS_REGION }}
+          aws-region: us-east-1
 
-      # ── Auto-create SM secret from ASPOSE_LICENSE_B64 org secret ─
-      # First deploy creates it; subsequent deploys skip this step.
-      - name: Ensure Aspose license in AWS Secrets Manager
-        run: |
-          SECRET_ARN=$(aws secretsmanager describe-secret \
-            --secret-id kfhub/aspose-license \
-            --region ${{ env.AWS_REGION }} \
-            --query 'ARN' --output text 2>/dev/null || echo "")
-
-          if [ -z "${SECRET_ARN}" ]; then
-            echo "Secret not found — creating from ASPOSE_LICENSE_B64..."
-            printf '%s' "${{ secrets.ASPOSE_LICENSE_B64 }}" | base64 --decode > /tmp/lic
-            aws secretsmanager create-secret \
-              --name "kfhub/aspose-license" \
-              --description "Aspose.PDF.NET license for kfhub-pdf-converter" \
-              --secret-string "file:///tmp/lic" \
-              --region ${{ env.AWS_REGION }}
-            rm -f /tmp/lic
-            echo "Secret created."
-          else
-            echo "Secret already exists: ${SECRET_ARN}"
-          fi
-
-      # ── OpenShift login (auto from org secret) ──────────────────
+      # OpenShift login → auto from {PREFIX}_OC_APP1_TOKEN org secret
       - name: Login to OpenShift
         run: |
           oc login \
             --token="${{ secrets[format('{0}_OC_APP1_TOKEN', steps.cfg.outputs.prefix)] }}" \
-            --server="${{ steps.cfg.outputs.oc_server }}" \
+            --server="${{ steps.cfg.outputs.server }}" \
             --insecure-skip-tls-verify
 
       - name: Create namespace if not exists
         run: |
           oc project ${{ env.NAMESPACE }} 2>/dev/null || oc new-project ${{ env.NAMESPACE }}
 
-      # ── Apply all OpenShift manifests ───────────────────────────
-      - name: Apply manifests (SA, ConfigMap, ImageStream, BuildConfig)
+      # Apply env-specific resources from iac/<env>/
+      - name: Apply env-specific manifests (iac/${{ github.event.inputs.environment }}/)
         run: |
-          oc apply -f openshift/serviceaccount.yaml  -n ${{ env.NAMESPACE }}
-          oc apply -f openshift/configmap.yaml        -n ${{ env.NAMESPACE }}
-          oc apply -f openshift/imagestream.yaml      -n ${{ env.NAMESPACE }}
-          oc apply -f openshift/buildconfig.yaml      -n ${{ env.NAMESPACE }}
+          oc apply -f iac/${{ github.event.inputs.environment }}/serviceaccount.yaml -n ${{ env.NAMESPACE }}
+          oc apply -f iac/${{ github.event.inputs.environment }}/configmap.yaml      -n ${{ env.NAMESPACE }}
 
-      # ── Build image inside OpenShift (~3-5 min) ─────────────────
+      # Apply shared OpenShift manifests from openshift/
+      - name: Apply shared manifests (openshift/)
+        run: |
+          oc apply -f openshift/imagestream.yaml  -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/buildconfig.yaml  -n ${{ env.NAMESPACE }}
+
+      # Build the Docker image inside OpenShift (~3-5 min)
       - name: Build image in OpenShift
         run: |
           oc start-build kfhub-pdf-converter \
@@ -121,13 +91,11 @@ jobs:
           oc apply -f openshift/route.yaml      -n ${{ env.NAMESPACE }}
           oc apply -f openshift/deployment.yaml -n ${{ env.NAMESPACE }}
 
-      # ── Wait for rollout ─────────────────────────────────────────
       - name: Wait for rollout (timeout 5 min)
         run: |
           oc rollout status deployment/kfhub-pdf-converter \
             -n ${{ env.NAMESPACE }} --timeout=300s
 
-      # ── Health check + print URL ─────────────────────────────────
       - name: Health check + print URL
         run: |
           ROUTE=$(oc get route kfhub-pdf-converter \
@@ -141,13 +109,13 @@ jobs:
           fi
           echo ""
           echo "======================================================="
-          echo "  Deployment complete: ${{ github.event.inputs.environment }}"
+          echo "  Deployed: ${{ github.event.inputs.environment }}"
           echo "======================================================="
-          echo "  Service URL : https://${ROUTE}"
-          echo "  Health      : https://${ROUTE}/health"
-          echo "  Convert API : POST https://${ROUTE}/convertPdf"
+          echo "  URL     : https://${ROUTE}"
+          echo "  Health  : https://${ROUTE}/health"
+          echo "  API     : POST https://${ROUTE}/convertPdf"
           echo ""
-          echo "  ACTION REQUIRED - Update kfone-architect tfvars:"
-          echo "  File: iac/variables/us-east-1/${{ github.event.inputs.environment }}.tfvars"
-          echo "  Set : URL_PDF2DOC_CONVERTER_API_BASE = \"https://${ROUTE}\""
+          echo "  Update kfone-architect tfvars:"
+          echo "  iac/variables/us-east-1/${{ github.event.inputs.environment }}.tfvars"
+          echo "  URL_PDF2DOC_CONVERTER_API_BASE = \"https://${ROUTE}\""
           echo "======================================================="

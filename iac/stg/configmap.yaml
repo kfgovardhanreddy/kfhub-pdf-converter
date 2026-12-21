@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfhub-pdf-converter-config
+  namespace: kfone-pdf-doc-converter
+data:
+  PORT: "3000"
+  NODE_ENV: "production"
+  CONVERTER_BIN: "/app/pdf-converter/HayGroup.KfHub.Export.Converter"
+  AWS_REGION: "us-east-1"
+  # TODO: update after running setup-aws workflow for stg
+  ASPOSE_LICENSE_SECRET_ARN: "arn:aws:secretsmanager:us-east-1:011528287407:secret:kfhub/aspose-license"
+  CONVERTER_LIC: "/tmp/Aspose.PDF.NET.lic"

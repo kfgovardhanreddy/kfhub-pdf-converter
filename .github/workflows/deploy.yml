@@ -21,29 +21,51 @@ jobs:
 
     env:
       NAMESPACE: kfone-pdf-doc-converter
-      OC_SERVER: ${{ github.event.inputs.environment == 'dev' && 'https://api.app01.dev-use1.int-kfone.com:6443' ||
-                     github.event.inputs.environment == 'qa1' && 'https://api.app01.qa1-use1.int-kfone.com:6443' ||
-                     github.event.inputs.environment == 'stg' && 'https://api.app01.stg-use1.int-kfone.com:6443' ||
-                                                                  'https://api.app01.prd-use1.int-kfone.com:6443' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Map environment name → OC server URL and GitHub secret prefix
+      # Secret naming convention (HayGroup org-level):
+      #   {ENV_PREFIX}_OC_APP1_TOKEN        e.g. DEV_USE1_OC_APP1_TOKEN
+      #   {ENV_PREFIX}_APP_RUNNER_IAM_ROLE  e.g. DEV_USE1_APP_RUNNER_IAM_ROLE
+      - name: Resolve environment-specific values
+        id: env
+        run: |
+          case "${{ github.event.inputs.environment }}" in
+            dev)
+              echo "oc_server=https://api.app01.dev-use1.int-kfone.com:6443" >> $GITHUB_OUTPUT
+              echo "secret_prefix=DEV_USE1" >> $GITHUB_OUTPUT
+              ;;
+            qa1)
+              echo "oc_server=https://api.app01.qa1-use1.int-kfone.com:6443" >> $GITHUB_OUTPUT
+              echo "secret_prefix=QA1_USE1" >> $GITHUB_OUTPUT
+              ;;
+            stg)
+              echo "oc_server=https://api.app01.stg-use1.int-kfone.com:6443" >> $GITHUB_OUTPUT
+              echo "secret_prefix=STG_USE1" >> $GITHUB_OUTPUT
+              ;;
+            prd)
+              echo "oc_server=https://api.app01.prd-use1.int-kfone.com:6443" >> $GITHUB_OUTPUT
+              echo "secret_prefix=PRD_USE1" >> $GITHUB_OUTPUT
+              ;;
+          esac
+
       - name: Configure AWS credentials (IRSA via OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets[format('DEV_USE1_APP_RUNNER_IAM_ROLE')] }}
+          role-to-assume: ${{ secrets[format('{0}_APP_RUNNER_IAM_ROLE', steps.env.outputs.secret_prefix)] }}
           aws-region: us-east-1
 
       - name: Login to OpenShift
         run: |
           oc login \
-            --token="${{ secrets[format('{0}_USE1_OC_APP1_TOKEN', upper(github.event.inputs.environment))] }}" \
-            --server="${{ env.OC_SERVER }}" \
+            --token="${{ secrets[format('{0}_OC_APP1_TOKEN', steps.env.outputs.secret_prefix)] }}" \
+            --server="${{ steps.env.outputs.oc_server }}" \
             --insecure-skip-tls-verify
 
-      - name: Create namespace if needed
+      - name: Create namespace if not exists
         run: |
           oc project ${{ env.NAMESPACE }} 2>/dev/null || oc new-project ${{ env.NAMESPACE }}
 
@@ -54,7 +76,7 @@ jobs:
           oc apply -f openshift/imagestream.yaml      -n ${{ env.NAMESPACE }}
           oc apply -f openshift/buildconfig.yaml      -n ${{ env.NAMESPACE }}
 
-      - name: Build image in OpenShift
+      - name: Build image in OpenShift (~3-5 min)
         run: |
           oc start-build kfhub-pdf-converter \
             --from-dir=. \
@@ -67,16 +89,35 @@ jobs:
           oc apply -f openshift/route.yaml      -n ${{ env.NAMESPACE }}
           oc apply -f openshift/deployment.yaml -n ${{ env.NAMESPACE }}
 
-      - name: Wait for rollout
+      - name: Wait for rollout (timeout 5min)
         run: |
           oc rollout status deployment/kfhub-pdf-converter \
             -n ${{ env.NAMESPACE }} \
             --timeout=300s
 
-      - name: Health check
+      - name: Health check + print route URL
         run: |
-          ROUTE=$(oc get route kfhub-pdf-converter -n ${{ env.NAMESPACE }} \
+          ROUTE=$(oc get route kfhub-pdf-converter \
+            -n ${{ env.NAMESPACE }} \
             -o jsonpath='{.spec.host}')
-          echo "Route: https://${ROUTE}"
           sleep 10
-          curl -fsk "https://${ROUTE}/health" && echo "Health check passed!"
+          HTTP=$(curl -sk -o /dev/null -w "%{http_code}" "https://${ROUTE}/health" || echo "000")
+          if [ "${HTTP}" = "200" ]; then
+            echo "Health check passed (HTTP ${HTTP})"
+          else
+            echo "Health check returned HTTP ${HTTP} - check logs:"
+            oc logs -l app=kfhub-pdf-converter -n ${{ env.NAMESPACE }} --tail=30
+            exit 1
+          fi
+          echo ""
+          echo "======================================================"
+          echo "  Deployment complete: ${{ github.event.inputs.environment }}"
+          echo "======================================================"
+          echo "  Service URL : https://${ROUTE}"
+          echo "  Health      : https://${ROUTE}/health"
+          echo "  Convert API : POST https://${ROUTE}/convertPdf"
+          echo ""
+          echo "  ACTION REQUIRED - Update kfone-architect tfvars:"
+          echo "  File: iac/variables/us-east-1/${{ github.event.inputs.environment }}.tfvars"
+          echo "  Set : URL_PDF2DOC_CONVERTER_API_BASE = \"https://${ROUTE}\""
+          echo "======================================================"

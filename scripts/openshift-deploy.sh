@@ -6,11 +6,10 @@
 #
 # Prerequisites:
 #   - oc CLI installed
-#   - Run aws-setup.sh first (or manually set ARNs in YAMLs)
-#   - DEV_USE1_OC_APP1_TOKEN exported (or login via web console)
+#   - Run aws-setup.sh first (or manually verify ARNs in YAMLs)
 #
 # Usage:
-#   export OC_TOKEN=<your-token>
+#   export OC_TOKEN=<token>              # from web console → Copy Login Command
 #   export OC_SERVER=https://api.app01.dev-use1.int-kfone.com:6443
 #   chmod +x scripts/openshift-deploy.sh
 #   ./scripts/openshift-deploy.sh
@@ -29,37 +28,42 @@ else
   echo "[login] OC_TOKEN not set – assuming already logged in."
 fi
 
+# Create namespace if it doesn't exist
 oc project "${NAMESPACE}" 2>/dev/null || oc new-project "${NAMESPACE}"
+echo "[project] Using namespace: ${NAMESPACE}"
 
 echo ""
-echo "[1/5] Applying ServiceAccount (IRSA)..."
-oc apply -f openshift/serviceaccount.yaml
+echo "[1/6] Applying ServiceAccount (IRSA)..."
+oc apply -f openshift/serviceaccount.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[2/5] Applying ConfigMap..."
-oc apply -f openshift/configmap.yaml
+echo "[2/6] Applying ConfigMap..."
+oc apply -f openshift/configmap.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[3/5] Applying ImageStream..."
-oc apply -f openshift/imagestream.yaml
+echo "[3/6] Applying ImageStream..."
+oc apply -f openshift/imagestream.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[4/5] Applying BuildConfig, Service, Route, Deployment..."
-oc apply -f openshift/buildconfig.yaml
-oc apply -f openshift/service.yaml
-oc apply -f openshift/route.yaml
-oc apply -f openshift/deployment.yaml
+echo "[4/6] Applying BuildConfig..."
+oc apply -f openshift/buildconfig.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[5/5] Starting image build (this takes ~3-5 minutes)..."
-oc start-build kfhub-pdf-converter --from-dir=. --follow
+echo "[5/6] Starting image build (this takes ~3-5 minutes)..."
+oc start-build kfhub-pdf-converter --from-dir=. --follow -n "${NAMESPACE}"
 
 echo ""
-echo "[rollout] Waiting for deployment to complete..."
+echo "[6/6] Applying Service, Route, Deployment..."
+oc apply -f openshift/service.yaml -n "${NAMESPACE}"
+oc apply -f openshift/route.yaml -n "${NAMESPACE}"
+oc apply -f openshift/deployment.yaml -n "${NAMESPACE}"
+
+echo ""
+echo "[rollout] Waiting for deployment rollout (timeout 5min)..."
 oc rollout status deployment/kfhub-pdf-converter -n "${NAMESPACE}" --timeout=300s
 
 echo ""
-echo "[health] Checking /health endpoint..."
+echo "[health] Running health check..."
 ROUTE_HOST=$(oc get route kfhub-pdf-converter -n "${NAMESPACE}" \
   -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
 
@@ -67,19 +71,20 @@ if [ -n "${ROUTE_HOST}" ]; then
   sleep 5
   HTTP_CODE=$(curl -sk -o /dev/null -w "%{http_code}" "https://${ROUTE_HOST}/health" || echo "000")
   if [ "${HTTP_CODE}" = "200" ]; then
-    echo "    Health check passed (HTTP ${HTTP_CODE})"
+    echo "    ✅ Health check passed (HTTP ${HTTP_CODE})"
   else
-    echo "    Health check returned HTTP ${HTTP_CODE} – check pod logs:"
+    echo "    ⚠️  Health check returned HTTP ${HTTP_CODE} – check pod logs:"
     echo "    oc logs -l app=kfhub-pdf-converter -n ${NAMESPACE} --tail=50"
   fi
   echo ""
   echo "========================================================"
-  echo " Deployment complete!"
+  echo " ✅  Deployment complete!"
   echo "========================================================"
   echo ""
+  echo " Namespace  : ${NAMESPACE}"
   echo " Service URL: https://${ROUTE_HOST}"
   echo " Health     : https://${ROUTE_HOST}/health"
-  echo " Convert    : POST https://${ROUTE_HOST}/convertPdf"
+  echo " Convert API: POST https://${ROUTE_HOST}/convertPdf"
   echo "              Body: { \"pdfS3Url\": \"https://...\" }"
   echo ""
 else

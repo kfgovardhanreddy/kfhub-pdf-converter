@@ -1,0 +1,82 @@
+name: Deploy kfhub-pdf-converter to OpenShift
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - qa1
+          - stg
+          - prd
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment }}
+    runs-on: self-hosted   # HayGroup self-hosted runner
+
+    env:
+      NAMESPACE: kfone-pdf-doc-converter
+      OC_SERVER: ${{ github.event.inputs.environment == 'dev' && 'https://api.app01.dev-use1.int-kfone.com:6443' ||
+                     github.event.inputs.environment == 'qa1' && 'https://api.app01.qa1-use1.int-kfone.com:6443' ||
+                     github.event.inputs.environment == 'stg' && 'https://api.app01.stg-use1.int-kfone.com:6443' ||
+                                                                  'https://api.app01.prd-use1.int-kfone.com:6443' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (IRSA via OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[format('DEV_USE1_APP_RUNNER_IAM_ROLE')] }}
+          aws-region: us-east-1
+
+      - name: Login to OpenShift
+        run: |
+          oc login \
+            --token="${{ secrets[format('{0}_USE1_OC_APP1_TOKEN', upper(github.event.inputs.environment))] }}" \
+            --server="${{ env.OC_SERVER }}" \
+            --insecure-skip-tls-verify
+
+      - name: Create namespace if needed
+        run: |
+          oc project ${{ env.NAMESPACE }} 2>/dev/null || oc new-project ${{ env.NAMESPACE }}
+
+      - name: Apply OpenShift manifests
+        run: |
+          oc apply -f openshift/serviceaccount.yaml  -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/configmap.yaml        -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/imagestream.yaml      -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/buildconfig.yaml      -n ${{ env.NAMESPACE }}
+
+      - name: Build image in OpenShift
+        run: |
+          oc start-build kfhub-pdf-converter \
+            --from-dir=. \
+            --follow \
+            -n ${{ env.NAMESPACE }}
+
+      - name: Apply Service, Route, Deployment
+        run: |
+          oc apply -f openshift/service.yaml    -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/route.yaml      -n ${{ env.NAMESPACE }}
+          oc apply -f openshift/deployment.yaml -n ${{ env.NAMESPACE }}
+
+      - name: Wait for rollout
+        run: |
+          oc rollout status deployment/kfhub-pdf-converter \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
+      - name: Health check
+        run: |
+          ROUTE=$(oc get route kfhub-pdf-converter -n ${{ env.NAMESPACE }} \
+            -o jsonpath='{.spec.host}')
+          echo "Route: https://${ROUTE}"
+          sleep 10
+          curl -fsk "https://${ROUTE}/health" && echo "Health check passed!"

@@ -4,7 +4,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:3.1 AS dotnet-build
 WORKDIR /src
 
-COPY App/HayGroup.KfHub.Export.Converter.csproj ./
+COPY App/HayGroup.KfHub.Export.Converter.csproj App/NuGet.Config ./
 RUN dotnet restore
 
 COPY App/ ./
@@ -41,20 +41,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         cabextract \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Microsoft Core Fonts (Times New Roman, Arial, etc.)
-# Required by Aspose.PDF for accurate rendering
-RUN wget -q "https://downloads.sourceforge.net/project/mscorefonts2/rpms/msttcore-fonts-installer-2.6-1.noarch.rpm" \
-         -O /tmp/mscorefonts.rpm; \
-    # rpm not available on Debian – use the cab-based approach instead
-    mkdir -p /tmp/msfonts && cd /tmp/msfonts && \
-    wget -q "https://corefonts.sourceforge.net/msttcorefonts-1.3.tar.gz" -O - | tar xz --strip-components=1 2>/dev/null || true; \
-    find /tmp/msfonts -name '*.ppd' -delete 2>/dev/null || true; \
-    # Fallback: install fonts via apt on Debian
-    apt-get update && \
-    echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ttf-mscorefonts-installer && \
+# Install fonts required by Aspose.PDF for accurate PDF rendering on Linux
+# Layer 1: Liberation fonts (always available, no internet, metric-compatible with
+#           Times New Roman / Arial / Courier New — guaranteed fallback)
+# Layer 2: Microsoft Core Fonts via ttf-mscorefonts-installer (requires internet +
+#           EULA acceptance). Non-fatal: if the CDN is unavailable at build time,
+#           Liberation fonts are used automatically by fontconfig.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        fonts-liberation \
+        fonts-liberation2 \
+        fonts-dejavu-core \
+        fonts-freefont-ttf && \
+    echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" \
+        | debconf-set-selections && \
+    ( DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y --no-install-recommends ttf-mscorefonts-installer || \
+      echo "[fonts] WARN: ttf-mscorefonts-installer unavailable; using Liberation fonts" ) && \
     fc-cache -fv && \
-    rm -rf /var/lib/apt/lists/* /tmp/msfonts
+    rm -rf /var/lib/apt/lists/*
 
 # --- Copy the compiled .NET binary ---------------------------------
 COPY --from=dotnet-build /app/pdf-converter /app/pdf-converter
@@ -62,8 +67,8 @@ RUN chmod +x /app/pdf-converter/HayGroup.KfHub.Export.Converter
 
 # --- Copy and install the Node.js Express app ----------------------
 WORKDIR /app/converter
-COPY converter/package.json ./
-RUN npm install --omit=dev
+COPY converter/package.json converter/package-lock.json ./
+RUN npm ci --omit=dev
 COPY converter/index.js ./
 
 # --- OpenShift: run as non-root (arbitrary UID support) ----------

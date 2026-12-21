@@ -8,15 +8,40 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const https = require('https');
 const axios = require('axios');
+const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
 
 const app = express();
 
 // ─────────────────────────────────────────────────────────────────
 // OpenShift / Linux paths (replaces old Windows C:\node\... paths)
 // ─────────────────────────────────────────────────────────────────
-const CONVERTER_BIN  = process.env.CONVERTER_BIN  || '/app/pdf-converter/HayGroup.KfHub.Export.Converter';
-const CONVERTER_LIC  = process.env.CONVERTER_LIC  || '/app/pdf-converter/Aspose.PDF.NET.lic';
-const PORT           = process.env.PORT            || 3000;
+const CONVERTER_BIN        = process.env.CONVERTER_BIN        || '/app/pdf-converter/HayGroup.KfHub.Export.Converter';
+let   CONVERTER_LIC        = process.env.CONVERTER_LIC        || '/app/pdf-converter/Aspose.PDF.NET.lic';
+const PORT                 = process.env.PORT                  || 3000;
+const AWS_REGION           = process.env.AWS_REGION            || 'us-east-1';
+const ASPOSE_SECRET_ARN    = process.env.ASPOSE_LICENSE_SECRET_ARN;
+
+// ─────────────────────────────────────────────────────────────────
+// Fetch Aspose license from AWS Secrets Manager at startup
+// Uses IRSA (IAM Roles for Service Accounts) – no credentials needed
+// ─────────────────────────────────────────────────────────────────
+async function fetchLicenseFromAWS() {
+  if (!ASPOSE_SECRET_ARN) {
+    console.log('[license] ASPOSE_LICENSE_SECRET_ARN not set – using CONVERTER_LIC path:', CONVERTER_LIC);
+    return;
+  }
+  console.log('[license] Fetching Aspose license from AWS Secrets Manager:', ASPOSE_SECRET_ARN);
+  const client = new SecretsManagerClient({ region: AWS_REGION });
+  const response = await client.send(new GetSecretValueCommand({ SecretId: ASPOSE_SECRET_ARN }));
+  const licPath = path.join(os.tmpdir(), 'Aspose.PDF.NET.lic');
+  if (response.SecretString) {
+    fs.writeFileSync(licPath, response.SecretString, 'utf8');
+  } else {
+    fs.writeFileSync(licPath, Buffer.from(response.SecretBinary, 'base64'));
+  }
+  CONVERTER_LIC = licPath;
+  console.log('[license] License written to:', CONVERTER_LIC);
+}
 
 class Convertpdf2Doc {
 
@@ -118,6 +143,18 @@ app.post('/convertPdf', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+// ─────────────────────────────────────────────────────────────────
+// Startup: fetch license first, then start server
+// ─────────────────────────────────────────────────────────────────
+fetchLicenseFromAWS()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`[server] listening on port ${PORT}`);
+      console.log(`[server] CONVERTER_BIN: ${CONVERTER_BIN}`);
+      console.log(`[server] CONVERTER_LIC: ${CONVERTER_LIC}`);
+    });
+  })
+  .catch((err) => {
+    console.error(`[startup] FATAL: could not fetch Aspose license: ${err.message}`);
+    process.exit(1);
+  });

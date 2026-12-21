@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfhub-pdf-converter-config
+  namespace: kfone-pdf-doc-converter
+data:
+  PORT: "3000"
+  NODE_ENV: "production"
+  CONVERTER_BIN: "/app/pdf-converter/HayGroup.KfHub.Export.Converter"
+  AWS_REGION: "us-east-1"
+  # ARN of the Secrets Manager secret that holds the Aspose.PDF.NET.lic content
+  # The pod fetches this at startup via IRSA (no credentials in image or env)
+  ASPOSE_LICENSE_SECRET_ARN: "arn:aws:secretsmanager:us-east-1:011528287407:secret:kfhub/aspose-license"
+  # Fallback path written to /tmp at runtime (never baked into image)
+  CONVERTER_LIC: "/tmp/Aspose.PDF.NET.lic"

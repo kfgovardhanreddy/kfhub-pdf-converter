@@ -15,8 +15,8 @@ RUN dotnet publish \
         --self-contained false \
         --output /app/pdf-converter
 
-# Copy the Aspose licence alongside the binary
-COPY App/Aspose.PDF.NET.lic /app/pdf-converter/
+# NOTE: Aspose.PDF.NET.lic is NOT copied into the image.
+# It is fetched at runtime from AWS Secrets Manager via IRSA.
 
 # =============================================================
 # Stage 2 – Final runtime image: Node.js 18 + .NET 3.1 runtime
@@ -75,13 +75,14 @@ RUN chown -R node:root /app && \
 USER node
 
 # Environment defaults (override via ConfigMap/Secret in OpenShift)
+# CONVERTER_LIC is set dynamically at runtime from AWS Secrets Manager (IRSA).
+# ASPOSE_LICENSE_SECRET_ARN must be injected via ConfigMap in OpenShift.
 ENV CONVERTER_BIN=/app/pdf-converter/HayGroup.KfHub.Export.Converter \
-    CONVERTER_LIC=/app/pdf-converter/Aspose.PDF.NET.lic \
     PORT=3000
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD wget -qO- http://localhost:3000/health || exit 1
 
 CMD ["node", "index.js"]

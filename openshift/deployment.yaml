@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kfhub-pdf-converter
+  namespace: kfone-pdf-doc-converter
   labels:
     app: kfhub-pdf-converter
 spec:
@@ -14,34 +15,27 @@ spec:
       labels:
         app: kfhub-pdf-converter
     spec:
+      # ── IRSA: service account with AWS IAM role annotation ───────
+      serviceAccountName: kfhub-pdf-converter
+
       # ── OpenShift security: run as non-root ──────────────────────
       securityContext:
         runAsNonRoot: true
-        # fsGroup 0 → allows the node user (UID 1000) to write /tmp
         fsGroup: 0
 
       containers:
         - name: kfhub-pdf-converter
-          # Replace <REGISTRY>/<PROJECT> with your OpenShift image registry path.
-          # After running "oc start-build", copy the full image pull-spec shown by
-          #   oc get imagestream kfhub-pdf-converter -o jsonpath='{.status.publicDockerImageRepository}'
-          image: image-registry.openshift-image-registry.svc:5000/<YOUR_PROJECT>/kfhub-pdf-converter:latest
+          image: image-registry.openshift-image-registry.svc:5000/kfone-pdf-doc-converter/kfhub-pdf-converter:latest
           imagePullPolicy: Always
 
           ports:
             - containerPort: 3000
               protocol: TCP
 
-          env:
-            - name: PORT
-              value: "3000"
-            - name: CONVERTER_BIN
-              value: /app/pdf-converter/HayGroup.KfHub.Export.Converter
-            - name: CONVERTER_LIC
-              value: /app/pdf-converter/Aspose.PDF.NET.lic
-            # Optional: set NODE_ENV
-            - name: NODE_ENV
-              value: production
+          # All env vars injected from ConfigMap (no secrets in envFrom)
+          envFrom:
+            - configMapRef:
+                name: kfhub-pdf-converter-config
 
           resources:
             requests:
@@ -67,7 +61,7 @@ spec:
             periodSeconds: 10
             failureThreshold: 3
 
-          # /tmp must be writable – use an emptyDir in OpenShift
+          # /tmp must be writable for license file + temp PDF/DOCX files
           volumeMounts:
             - name: tmp-volume
               mountPath: /tmp

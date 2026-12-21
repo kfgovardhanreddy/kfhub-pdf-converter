@@ -7,3 +7,6 @@
 Lambda/
 openshift/
 README.md
+# Never bake the Aspose license into the Docker image
+App/Aspose.PDF.NET.lic
+*.lic

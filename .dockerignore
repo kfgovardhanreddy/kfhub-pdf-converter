@@ -6,7 +6,12 @@
 *.bak
 Lambda/
 openshift/
+iac/
+docs/
+scripts/
+.github/
 README.md
+DEPLOY.md
 # Never bake the Aspose license into the Docker image
 App/Aspose.PDF.NET.lic
 *.lic

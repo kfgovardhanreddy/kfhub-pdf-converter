@@ -19,6 +19,7 @@ set -euo pipefail
 OC_TOKEN="${OC_TOKEN:-}"
 OC_SERVER="${OC_SERVER:-https://api.app01.dev-use1.int-kfone.com:6443}"
 NAMESPACE="${NAMESPACE:-kfone-pdf-doc-converter}"
+ENV="${ENV:-dev}"          # used to pick iac/<env>/ config files
 
 # ── Login ─────────────────────────────────────────────────────
 if [ -n "${OC_TOKEN}" ]; then
@@ -33,37 +34,31 @@ oc project "${NAMESPACE}" 2>/dev/null || oc new-project "${NAMESPACE}"
 echo "[project] Using namespace: ${NAMESPACE}"
 
 echo ""
-echo "[1/6] Applying ServiceAccount (IRSA)..."
-oc apply -f openshift/serviceaccount.yaml -n "${NAMESPACE}"
+echo "[1/6] Applying env-specific manifests (iac/${ENV}/)..."
+oc apply -f "iac/${ENV}/serviceaccount.yaml" -n "${NAMESPACE}"
+oc apply -f "iac/${ENV}/configmap.yaml"      -n "${NAMESPACE}"
 
 echo ""
-echo "[2/6] Applying ConfigMap..."
-oc apply -f openshift/configmap.yaml -n "${NAMESPACE}"
-
-echo ""
-echo "[3/6] Applying ImageStream..."
+echo "[2/6] Applying shared manifests (openshift/)..."
 oc apply -f openshift/imagestream.yaml -n "${NAMESPACE}"
-
-echo ""
-echo "[4/6] Applying BuildConfig..."
 oc apply -f openshift/buildconfig.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[5/6] Starting image build (this takes ~3-5 minutes)..."
+echo "[3/6] Starting image build (this takes ~3-5 minutes)..."
 oc start-build kfhub-pdf-converter --from-dir=. --follow -n "${NAMESPACE}"
 
 echo ""
-echo "[6/6] Applying Service, Route, Deployment..."
+echo "[4/6] Applying Service, Route, Deployment..."
 oc apply -f openshift/service.yaml -n "${NAMESPACE}"
 oc apply -f openshift/route.yaml -n "${NAMESPACE}"
 oc apply -f openshift/deployment.yaml -n "${NAMESPACE}"
 
 echo ""
-echo "[rollout] Waiting for deployment rollout (timeout 5min)..."
+echo "[5/6] Waiting for deployment rollout (timeout 5min)..."
 oc rollout status deployment/kfhub-pdf-converter -n "${NAMESPACE}" --timeout=300s
 
 echo ""
-echo "[health] Running health check..."
+echo "[6/6] Running health check..."
 ROUTE_HOST=$(oc get route kfhub-pdf-converter -n "${NAMESPACE}" \
   -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
 

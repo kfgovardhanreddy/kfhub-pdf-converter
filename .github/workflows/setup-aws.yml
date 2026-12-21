@@ -20,7 +20,7 @@ on:
 jobs:
   setup-iam:
     name: "One-time IAM setup: ${{ github.event.inputs.environment }}"
-    runs-on: self-hosted
+    runs-on: ${{ github.event.inputs.environment }}-use1-app
 
     steps:
       - name: Checkout

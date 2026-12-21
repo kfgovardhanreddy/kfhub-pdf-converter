@@ -22,7 +22,9 @@ on:
 jobs:
   deploy:
     name: "Deploy → ${{ github.event.inputs.environment }}"
-    runs-on: self-hosted
+    # Runner label: {env}-use1-app  (e.g. dev-use1-app, qa1-use1-app)
+    # Matches HayGroup self-hosted runner naming convention
+    runs-on: ${{ github.event.inputs.environment }}-use1-app
 
     env:
       NAMESPACE: kfone-pdf-doc-converter
@@ -31,29 +33,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Auto-resolve cluster URL + secret prefix from env name
+      # ── Resolve cluster URL + secret prefix ───────────────────────
+      # Cluster URLs from HayGroup/kfone-common workflow-common-env-0.0.1.yaml:
+      #   dev → api.app01.dev-use1  (app01)
+      #   qa1 → api.app03.qa1-use1  (app03)
+      #   stg → api.app02.stg-use1  (app02)
+      #   prd → api.app01.prd-use1  (app01)
       - name: Resolve environment config
         id: cfg
         run: |
           case "${{ github.event.inputs.environment }}" in
             dev) SERVER="https://api.app01.dev-use1.int-kfone.com:6443"; PREFIX="DEV_USE1" ;;
-            qa1) SERVER="https://api.app01.qa1-use1.int-kfone.com:6443"; PREFIX="QA1_USE1" ;;
-            stg) SERVER="https://api.app01.stg-use1.int-kfone.com:6443"; PREFIX="STG_USE1" ;;
+            qa1) SERVER="https://api.app03.qa1-use1.int-kfone.com:6443"; PREFIX="QA1_USE1" ;;
+            stg) SERVER="https://api.app02.stg-use1.int-kfone.com:6443"; PREFIX="STG_USE1" ;;
             prd) SERVER="https://api.app01.prd-use1.int-kfone.com:6443"; PREFIX="PRD_USE1" ;;
           esac
           echo "server=${SERVER}" >> $GITHUB_OUTPUT
           echo "prefix=${PREFIX}" >> $GITHUB_OUTPUT
           echo "Env    : ${{ github.event.inputs.environment }}"
           echo "Server : ${SERVER}"
+          echo "Runner : ${{ github.event.inputs.environment }}-use1-app"
 
-      # AWS credentials → auto from {PREFIX}_APP_RUNNER_IAM_ROLE org secret
+      # ── AWS credentials (auto from org secret) ──────────────────
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets[format('{0}_APP_RUNNER_IAM_ROLE', steps.cfg.outputs.prefix)] }}
           aws-region: us-east-1
 
-      # OpenShift login → auto from {PREFIX}_OC_APP1_TOKEN org secret
+      # ── OpenShift login (auto from org secret) ──────────────────
       - name: Login to OpenShift
         run: |
           oc login \
@@ -65,19 +73,19 @@ jobs:
         run: |
           oc project ${{ env.NAMESPACE }} 2>/dev/null || oc new-project ${{ env.NAMESPACE }}
 
-      # Apply env-specific resources from iac/<env>/
+      # ── Apply env-specific manifests from iac/<env>/ ─────────────
       - name: Apply env-specific manifests (iac/${{ github.event.inputs.environment }}/)
         run: |
           oc apply -f iac/${{ github.event.inputs.environment }}/serviceaccount.yaml -n ${{ env.NAMESPACE }}
           oc apply -f iac/${{ github.event.inputs.environment }}/configmap.yaml      -n ${{ env.NAMESPACE }}
 
-      # Apply shared OpenShift manifests from openshift/
+      # ── Apply shared OpenShift manifests ─────────────────────────
       - name: Apply shared manifests (openshift/)
         run: |
           oc apply -f openshift/imagestream.yaml  -n ${{ env.NAMESPACE }}
           oc apply -f openshift/buildconfig.yaml  -n ${{ env.NAMESPACE }}
 
-      # Build the Docker image inside OpenShift (~3-5 min)
+      # ── Build Docker image inside OpenShift (~3-5 min) ───────────
       - name: Build image in OpenShift
         run: |
           oc start-build kfhub-pdf-converter \
@@ -91,11 +99,13 @@ jobs:
           oc apply -f openshift/route.yaml      -n ${{ env.NAMESPACE }}
           oc apply -f openshift/deployment.yaml -n ${{ env.NAMESPACE }}
 
+      # ── Wait for rollout ──────────────────────────────────────────
       - name: Wait for rollout (timeout 5 min)
         run: |
           oc rollout status deployment/kfhub-pdf-converter \
             -n ${{ env.NAMESPACE }} --timeout=300s
 
+      # ── Health check + print URL ──────────────────────────────────
       - name: Health check + print URL
         run: |
           ROUTE=$(oc get route kfhub-pdf-converter \
